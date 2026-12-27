@@ -43,6 +43,10 @@ jobs:
           git fetch --no-tags upstream main:refs/remotes/upstream/main
           git fetch --no-tags upstream "$baseline"
 
+      - name: Test baseline merge engine
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_upstream_sync.py' -v
+
       - name: Run read-only three-way sync simulation
         run: |
           python3 scripts/upstream_sync.py --mode dry-run --report "$RUNNER_TEMP/upstream-sync-report.json"
