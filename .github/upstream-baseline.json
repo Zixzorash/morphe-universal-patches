@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "upstream_repository": "MorpheApp/morphe-patches-template",
+  "upstream_branch": "main",
+  "baseline_commit": "e36d198ed05e0307cee977fceae6975912406b44",
+  "baseline_established_at": "2026-12-27",
+  "excluded_paths": [
+    ".github/workflows/**"
+  ],
+  "strategy": "three-way-path-and-content-merge",
+  "notes": "This is the synchronization starting point, not a claim that the project was originally forked from this commit. Existing project differences are treated as local customizations."
+}
