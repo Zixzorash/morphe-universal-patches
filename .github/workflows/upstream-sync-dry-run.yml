@@ -44,8 +44,10 @@ jobs:
           git fetch --no-tags upstream "$baseline"
 
       - name: Test baseline merge engine
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
         run: |
-          python3 -m unittest discover -s scripts -p 'test_upstream_sync.py' -v
+          python3 -B -m unittest discover -s scripts -p 'test_upstream_sync.py' -v
 
       - name: Run read-only three-way sync simulation
         run: |
