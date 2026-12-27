@@ -1,0 +1,64 @@
+name: Sync Morphe Template
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+concurrency:
+  group: morphe-upstream-sync
+  cancel-in-progress: false
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Fetch upstream
+        run: |
+          git remote add upstream https://github.com/MorpheApp/morphe-patches-template.git
+          git fetch upstream main
+      - name: Merge safely
+        id: merge
+        shell: bash
+        run: |
+          set +e
+          git merge --no-commit --no-ff upstream/main
+          result=$?
+          if [ "$result" -ne 0 ]; then
+            git diff --name-only --diff-filter=U > /tmp/conflicts.txt
+            git merge --abort
+            echo "conflict=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --cached --quiet; then
+            git merge --abort 2>/dev/null || true
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git commit -m "chore(upstream): sync Morphe template"
+          branch="automation/upstream-sync-$(date -u +%Y%m%d-%H%M%S)"
+          git push origin "HEAD:refs/heads/$branch"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      - name: Open review pull request
+        if: steps.merge.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr create --base main --head "${{ steps.merge.outputs.branch }}" --title "chore: sync Morphe template upstream" --body "Automated upstream merge. Review changes and CI before merging. No force-push or auto-merge is used."
+      - name: Create conflict issue
+        if: steps.merge.outputs.conflict == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          conflicts="$(cat /tmp/conflicts.txt)"
+          gh issue create --title "Morphe upstream sync needs manual conflict resolution" --body "Sync was aborted safely; no project files were overwritten. Conflicting paths: $conflicts"
