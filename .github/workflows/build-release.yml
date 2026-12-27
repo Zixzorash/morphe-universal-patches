@@ -1,0 +1,77 @@
+name: Build and Release Morphe Bundle
+on:
+  push:
+    branches: ["**"]
+    paths-ignore: ["**.md", ".gitignore"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+  packages: read
+concurrency:
+  group: morphe-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools platforms;android-36
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Build patch bundle
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :patches:buildAndroid
+      - name: Locate .mpp
+        id: bundle
+        shell: bash
+        run: |
+          mapfile -t files < <(find patches/build -type f -name '*.mpp' -print)
+          if [ "${#files[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly one .mpp, found ${#files[@]}"
+            printf '%s\n' "${files[@]}"
+            exit 1
+          fi
+          echo "path=${files[0]}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: morphe-patch-bundle
+          path: ${{ steps.bundle.outputs.path }}
+          if-no-files-found: error
+          retention-days: 30
+      - name: Upload source backup
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v6
+        with:
+          name: source-snapshot-${{ github.sha }}
+          path: |
+            README.md
+            patches/src/**
+            patches/build.gradle.kts
+            settings.gradle.kts
+            build.gradle.kts
+            gradle.properties
+            extensions/**
+            scripts/**
+            .github/workflows/**
+          if-no-files-found: warn
+          retention-days: 90
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}-${{ github.sha }}
+          name: Morphe bundle build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: ${{ steps.bundle.outputs.path }}
+          fail_on_unmatched_files: true

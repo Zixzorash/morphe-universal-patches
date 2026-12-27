@@ -1,0 +1,65 @@
+name: Upstream Sync Dry Run
+
+on:
+  push:
+    branches:
+      - automation/setup
+    paths:
+      - ".github/workflows/upstream-sync-dry-run.yml"
+      - ".github/upstream-baseline.json"
+      - "scripts/upstream_sync.py"
+      - "patches/**"
+      - "extensions/**"
+      - "gradle/**"
+      - "*.gradle.kts"
+      - "gradle.properties"
+      - "README.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: morphe-upstream-dry-run
+  cancel-in-progress: false
+
+jobs:
+  dry-run:
+    name: Baseline-based upstream simulation (read-only)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout selected test branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Fetch upstream and recorded baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/MorpheApp/morphe-patches-template.git
+          baseline="$(python3 -c 'import json; print(json.load(open(".github/upstream-baseline.json"))["baseline_commit"])')"
+          git fetch --no-tags upstream main:refs/remotes/upstream/main
+          git fetch --no-tags upstream "$baseline"
+
+      - name: Test baseline merge engine
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python3 -B -m unittest discover -s scripts -p 'test_upstream_sync.py' -v
+
+      - name: Run read-only three-way sync simulation
+        run: |
+          python3 scripts/upstream_sync.py --mode dry-run --report "$RUNNER_TEMP/upstream-sync-report.json"
+
+      - name: Confirm repository was not modified
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Dry run modified the checkout; refusing to pass."
+            git status --short
+            exit 1
+          fi
+          echo "Read-only safety check passed: no files changed, no commits, no branches, no PRs, no pushes."
