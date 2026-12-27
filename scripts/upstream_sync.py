@@ -200,7 +200,7 @@ def main():
 
     if conflicts:
         report["safety"] = "No files were changed because at least one conflict was found."
-    elif args.mode == "apply" and planned:
+    elif args.mode == "apply" and not conflicts:
         # Apply only after the entire plan has passed conflict detection.
         for path, entry in planned.items():
             if entry is None:
@@ -209,12 +209,15 @@ def main():
                 write_entry(path, entry, entry["content"])
             else:
                 write_entry(path, entry, blob(entry["sha"]))
-        cfg["baseline_commit"] = report["upstream_commit"]
-        cfg["baseline_established_at"] = __import__("datetime").datetime.now(
-            __import__("datetime").timezone.utc
-        ).isoformat()
-        CONFIG.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
-        report["baseline_advanced"] = True
+        if cfg["baseline_commit"] != report["upstream_commit"]:
+            cfg["baseline_commit"] = report["upstream_commit"]
+            cfg["baseline_established_at"] = __import__("datetime").datetime.now(
+                __import__("datetime").timezone.utc
+            ).isoformat()
+            CONFIG.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+            report["baseline_advanced"] = True
+        else:
+            report["baseline_advanced"] = False
     else:
         report["baseline_advanced"] = False
 
