@@ -6,12 +6,14 @@ on:
       - automation/setup
     paths:
       - ".github/workflows/upstream-sync-dry-run.yml"
+      - ".github/upstream-baseline.json"
+      - "scripts/upstream_sync.py"
       - "patches/**"
       - "extensions/**"
       - "gradle/**"
       - "*.gradle.kts"
       - "gradle.properties"
-      - "scripts/**"
+      - "README.md"
   workflow_dispatch:
 
 permissions:
@@ -23,91 +25,35 @@ concurrency:
 
 jobs:
   dry-run:
-    name: Simulate upstream merge (no push)
+    name: Baseline-based upstream simulation (read-only)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout test branch
+      - name: Checkout selected test branch
         uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
 
-      - name: Configure Git identity
-        run: |
-          git config user.name "Morphe Sync Dry Run"
-          git config user.email "morphe-sync-dry-run@users.noreply.github.com"
-
-      - name: Fetch upstream template
-        run: |
-          git remote add upstream https://github.com/MorpheApp/morphe-patches-template.git
-          git fetch --no-tags upstream main
-
-      - name: Simulate merge without committing or pushing
-        id: simulate
+      - name: Fetch upstream and recorded baseline
         shell: bash
         run: |
-          set -uo pipefail
+          set -euo pipefail
+          git remote add upstream https://github.com/MorpheApp/morphe-patches-template.git
+          baseline="$(python3 -c 'import json; print(json.load(open(".github/upstream-baseline.json"))["baseline_commit"])')"
+          git fetch --no-tags upstream main:refs/remotes/upstream/main
+          git fetch --no-tags upstream "$baseline"
 
-          echo "## Upstream Sync Dry Run" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Test ref: `$GITHUB_REF`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Test commit: `$GITHUB_SHA`" >> "$GITHUB_STEP_SUMMARY"
-          echo "- Upstream: `MorpheApp/morphe-patches-template:main`" >> "$GITHUB_STEP_SUMMARY"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-
-          if ! git merge-base HEAD upstream/main >/dev/null 2>&1; then
-            echo "::error::No common Git ancestor; refusing to simulate an unrelated-history merge."
-            echo "**Result:** Unable to test — no common Git ancestor." >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-
-          set +e
-          git merge --no-commit --no-ff upstream/main > /tmp/upstream-merge.log 2>&1
-          merge_status=$?
-          set -e
-
-          if [ "$merge_status" -ne 0 ]; then
-            git diff --name-only --diff-filter=U > /tmp/upstream-conflicts.txt
-            if [ -s /tmp/upstream-conflicts.txt ]; then
-              echo "::warning::Upstream merge has conflicts. No files were committed or pushed."
-              echo "**Result:** Conflicts detected (expected test result; no remote changes made)." >> "$GITHUB_STEP_SUMMARY"
-              echo "" >> "$GITHUB_STEP_SUMMARY"
-              echo "### Conflicting files" >> "$GITHUB_STEP_SUMMARY"
-              sed 's/^/- `/; s/$/`/' /tmp/upstream-conflicts.txt >> "$GITHUB_STEP_SUMMARY"
-              git merge --abort
-              echo "result=conflict" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-
-            cat /tmp/upstream-merge.log
-            echo "::error::Merge failed for a reason other than file conflicts."
-            echo "**Result:** Merge simulation failed unexpectedly." >> "$GITHUB_STEP_SUMMARY"
-            if git rev-parse -q --verify MERGE_HEAD >/dev/null; then git merge --abort; fi
-            exit 1
-          fi
-
-          if git diff --cached --quiet; then
-            echo "**Result:** No upstream changes to apply; branch is already up to date." >> "$GITHUB_STEP_SUMMARY"
-            echo "result=no-change" >> "$GITHUB_OUTPUT"
-          else
-            echo "**Result:** Clean merge simulation; upstream changes can be merged without conflicts." >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "### Files that would change" >> "$GITHUB_STEP_SUMMARY"
-            git diff --cached --name-status | sed 's/^/- `/; s/$/`/' >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "### Diff summary" >> "$GITHUB_STEP_SUMMARY"
-            git diff --cached --stat >> "$GITHUB_STEP_SUMMARY"
-            echo "result=clean" >> "$GITHUB_OUTPUT"
-          fi
-
-          # Always discard the local simulated merge. No commit, branch, PR, or push is created.
-          if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
-            git merge --abort
-          fi
-          test -z "$(git status --porcelain)"
-          echo "" >> "$GITHUB_STEP_SUMMARY"
-          echo "Safety check: working tree returned to clean state. No remote repository content was modified." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Verify no remote writes are configured
+      - name: Run read-only three-way sync simulation
         run: |
-          echo "Dry run is read-only: contents permission is read, and this workflow contains no push, PR, issue, or release action."
+          python3 scripts/upstream_sync.py --mode dry-run --report "$RUNNER_TEMP/upstream-sync-report.json"
+
+      - name: Confirm repository was not modified
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::Dry run modified the checkout; refusing to pass."
+            git status --short
+            exit 1
+          fi
+          echo "Read-only safety check passed: no files changed, no commits, no branches, no PRs, no pushes."
