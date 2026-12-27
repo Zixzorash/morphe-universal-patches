@@ -1,64 +1,104 @@
-name: Sync Morphe Template
+name: Sync Morphe Template (Baseline)
+
 on:
   workflow_dispatch:
   schedule:
     - cron: "23 4 * * 1"
+
 permissions:
   contents: write
   pull-requests: write
   issues: write
+
 concurrency:
   group: morphe-upstream-sync
   cancel-in-progress: false
+
 jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout main
+        uses: actions/checkout@v5
         with:
           ref: main
           fetch-depth: 0
-      - name: Configure Git
+
+      - name: Configure Git identity
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-      - name: Fetch upstream
-        run: |
-          git remote add upstream https://github.com/MorpheApp/morphe-patches-template.git
-          git fetch upstream main
-      - name: Merge safely
-        id: merge
+
+      - name: Fetch upstream and recorded baseline
         shell: bash
         run: |
-          set +e
-          git merge --no-commit --no-ff upstream/main
-          result=$?
-          if [ "$result" -ne 0 ]; then
-            git diff --name-only --diff-filter=U > /tmp/conflicts.txt
-            git merge --abort
-            echo "conflict=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if git diff --cached --quiet; then
-            git merge --abort 2>/dev/null || true
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git commit -m "chore(upstream): sync Morphe template"
+          set -euo pipefail
+          git remote add upstream https://github.com/MorpheApp/morphe-patches-template.git
+          baseline="$(python3 -c 'import json; print(json.load(open(".github/upstream-baseline.json"))["baseline_commit"])')"
+          git fetch --no-tags upstream main:refs/remotes/upstream/main
+          git fetch --no-tags upstream "$baseline"
+
+      - name: Apply baseline-aware sync plan
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/upstream_sync.py --mode apply --report "$RUNNER_TEMP/upstream-sync-report.json"
+          python3 - <<'PY'
+          import json, os
+          report = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "upstream-sync-report.json")))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              out.write(f"status={report['status']}\\n")
+              out.write(f"baseline_advanced={str(report.get('baseline_advanced', False)).lower()}\\n")
+              out.write(f"changed_count={len(report['changed_files'])}\\n")
+              out.write(f"conflict_count={len(report['conflicts'])}\\n")
+          PY
+
+      - name: Create review branch and commit
+        id: commit
+        if: steps.plan.outputs.status != 'conflict' && (steps.plan.outputs.changed_count != '0' || steps.plan.outputs.baseline_advanced == 'true')
+        shell: bash
+        run: |
+          set -euo pipefail
           branch="automation/upstream-sync-$(date -u +%Y%m%d-%H%M%S)"
+          git switch -c "$branch"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No file changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(upstream): sync Morphe template from baseline"
           git push origin "HEAD:refs/heads/$branch"
-          echo "changed=true" >> "$GITHUB_OUTPUT"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
+
       - name: Open review pull request
-        if: steps.merge.outputs.changed == 'true'
+        if: steps.commit.outputs.branch != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh pr create --base main --head "${{ steps.merge.outputs.branch }}" --title "chore: sync Morphe template upstream" --body "Automated upstream merge. Review changes and CI before merging. No force-push or auto-merge is used."
+          gh pr create --base main --head "${{ steps.commit.outputs.branch }}" \\
+            --title "chore: baseline sync Morphe template" \\
+            --body "Baseline-based upstream sync. Review the file diff and build checks before merging. The recorded baseline advances in this PR. No force-push or auto-merge is used."
+
       - name: Create conflict issue
-        if: steps.merge.outputs.conflict == 'true'
+        if: steps.plan.outputs.status == 'conflict'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          conflicts="$(cat /tmp/conflicts.txt)"
-          gh issue create --title "Morphe upstream sync needs manual conflict resolution" --body "Sync was aborted safely; no project files were overwritten. Conflicting paths: $conflicts"
+          python3 - <<'PY' > "$RUNNER_TEMP/conflicts.md"
+          import json, os
+          report = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "upstream-sync-report.json")))
+          print("Upstream sync was stopped safely. No files were applied and the baseline was not advanced.")
+          print()
+          print("Conflicting paths:")
+          for path in report["conflicts"]:
+              print(f"- `{path}`")
+          print()
+          print(f"Baseline: `{report['baseline_commit']}`")
+          print(f"Upstream: `{report['upstream_commit']}`")
+          PY
+          gh issue create --title "Morphe upstream sync needs manual conflict resolution" --body-file "$RUNNER_TEMP/conflicts.md"
+
+      - name: Report no-op
+        if: steps.plan.outputs.status == 'no-change' && steps.plan.outputs.baseline_advanced != 'true'
+        run: echo "Upstream is already synchronized to the recorded baseline."
