@@ -164,3 +164,5 @@ Open the repository's **Actions** tab:
 - Review and merge the generated pull request only after checking the diff and build result.
 
 GitHub Actions uses the repository-provided `GITHUB_TOKEN`; no personal access token is required for these workflows.
+
+<!-- CI Push-to-Main Release Test -->
