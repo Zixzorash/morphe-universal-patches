@@ -48,10 +48,10 @@ jobs:
           import json, os
           report = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "upstream-sync-report.json")))
           with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-              out.write(f"status={report['status']}\\n")
-              out.write(f"baseline_advanced={str(report.get('baseline_advanced', False)).lower()}\\n")
-              out.write(f"changed_count={len(report['changed_files'])}\\n")
-              out.write(f"conflict_count={len(report['conflicts'])}\\n")
+              out.write(f"status={report['status']}\n")
+              out.write(f"baseline_advanced={str(report.get('baseline_advanced', False)).lower()}\n")
+              out.write(f"changed_count={len(report['changed_files'])}\n")
+              out.write(f"conflict_count={len(report['conflicts'])}\n")
           PY
 
       - name: Create review branch and commit
