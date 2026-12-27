@@ -124,3 +124,41 @@ morphe-universal-patches/
 ## License
 
 GPLv3 (ตามแนวทาง Morphe patches)
+
+
+---
+
+## Automation
+
+The repository includes GitHub Actions workflows on the `automation/setup` branch:
+
+- **Build**: builds `.mpp` on pushes, pull requests to `main`, and manual runs.
+- **Release**: publishes the built `.mpp` as a GitHub Release only after a successful push build on `main`.
+- **Backup**: stores a source snapshot as a workflow artifact (90-day retention).
+- **Upstream sync**: checks `MorpheApp/morphe-patches-template` weekly and on demand. Changes are proposed through a pull request; merge conflicts abort the sync and create an issue. No automatic merge or force-push is performed.
+- **Conflict protection**: upstream updates are reviewed as a PR; existing local changes are not overwritten silently.
+
+### Local auto-push (Termux / desktop)
+
+After cloning the repository, run:
+
+```bash
+bash scripts/install-hooks.sh
+```
+
+The optional Git post-commit hook attempts to push commits from feature branches. It skips `main`. For a manual safe sync, run:
+
+```bash
+bash scripts/auto-push.sh
+```
+
+The helper refuses to push staged local SDK/signing files and common token/private-key patterns. Keep credentials in your local Gradle properties or GitHub Actions Secrets, never in tracked files.
+
+### Workflow controls
+
+Open the repository's **Actions** tab:
+- Run **Build and Release Morphe Bundle** to build manually.
+- Run **Sync Morphe Template** to check upstream immediately.
+- Review and merge the generated pull request only after checking the diff and build result.
+
+GitHub Actions uses the repository-provided `GITHUB_TOKEN`; no personal access token is required for these workflows.
