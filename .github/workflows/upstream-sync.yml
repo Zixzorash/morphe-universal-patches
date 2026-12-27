@@ -76,9 +76,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh pr create --base main --head "${{ steps.commit.outputs.branch }}" \\
-            --title "chore: baseline sync Morphe template" \\
-            --body "Baseline-based upstream sync. Review the file diff and build checks before merging. The recorded baseline advances in this PR. No force-push or auto-merge is used."
+          gh pr create --base main --head "${{ steps.commit.outputs.branch }}" --title "chore: baseline sync Morphe template" --body "Baseline-based upstream sync. Review the file diff and build checks before merging. The recorded baseline advances in this PR. No force-push or auto-merge is used."
 
       - name: Create conflict issue
         if: steps.plan.outputs.status == 'conflict'
