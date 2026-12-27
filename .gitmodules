@@ -1,0 +1,3 @@
+[submodule "morphe-patches-template"]
+	path = morphe-patches-template
+	url = https://github.com/MorpheApp/morphe-patches-template.git
