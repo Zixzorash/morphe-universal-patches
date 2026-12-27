@@ -1,0 +1,126 @@
+# Universal Utility Patches (Morphe)
+
+ชุดแพตช์ universal สำหรับ **Morphe Manager**  
+ครอบคลุม Disable Dialog / Disable Toast / Disable Dialog & Toast / Remove Ads
+
+> **คำเตือน**  
+> แพตช์แบบ universal โดยเฉพาะ Remove Ads อาจทำให้บางแอปพังหรือพฤติกรรมเปลี่ยน  
+> แนะนำให้ใช้ **Expert mode** เลือกทีละแพตช์ แล้วทดสอบ APK แต่ละตัว
+
+---
+
+## แพตช์ที่มี
+
+| ชื่อ | คำอธิบาย | ค่าเริ่มต้น |
+|------|----------|-------------|
+| **Disable Dialog** | nop ทุก `Dialog.show()` | ปิด |
+| **Disable Toast** | nop ทุก `Toast.show()` | ปิด |
+| **Disable Dialog & Toast** | รวมสองอันด้านบน | ปิด |
+| **Remove Ads** | แทนที่ AdMob unit id + domain โฆษณาที่พบบ่อย + nop call site หลักของ AdMob / FAN | ปิด |
+
+เทียบเคียงกับ regex Smali เดิม:
+
+- Disable Dialog / Toast → `matchAllMethodIndicesForEach` + `replaceInstruction(..., "nop")`
+- Remove Ads regex 4–5 → `replaceStrings`
+- Remove Ads regex 3 / 6 (บางส่วน) → nop บน methodCall ที่ระบุชัด + fallback ตามชื่อเมธอดในคลาสที่ดูเป็น ad SDK
+
+Regex แบบกว้างมาก (ลบทั้ง method body, comment ทั้งบล็อก) **ไม่ได้พอร์ตตรง ๆ** เพราะเสี่ยงพัง bytecode และแอปจำนวนมาก
+
+---
+
+## ความต้องการก่อน build
+
+1. **JDK 17+**
+2. **Android SDK** (ตั้ง `sdk.dir` ใน `local.properties`)
+3. **GitHub token** ที่มีสิทธิ์อ่านแพ็กเกจจาก `MorpheApp/registry`  
+   - สร้าง PAT ที่ https://github.com/settings/tokens  
+   - ใส่ใน `~/.gradle/gradle.properties` หรือ environment:
+
+```properties
+gpr.user=YOUR_GITHUB_USERNAME
+gpr.key=YOUR_GITHUB_PAT
+```
+
+หรือ:
+
+```bash
+export GITHUB_ACTOR=YOUR_GITHUB_USERNAME
+export GITHUB_TOKEN=YOUR_GITHUB_PAT
+```
+
+---
+
+## วิธี build
+
+```bash
+# clone / คัดลอกโฟลเดอร์นี้ไปเครื่องคุณ
+cd morphe-universal-patches
+
+# สร้าง local.properties (ตัวอย่าง)
+echo "sdk.dir=/path/to/Android/Sdk" > local.properties
+
+# build ไฟล์ .mpp
+./gradlew :patches:buildAndroid
+```
+
+ไฟล์ผลลัพธ์อยู่ที่:
+
+```
+patches/build/libs/patches-*.mpp
+```
+
+(ถ้ายังไม่มี `gradlew` ให้คัดลอกจาก [morphe-patches-template](https://github.com/MorpheApp/morphe-patches-template) หรือรัน `gradle wrapper`)
+
+---
+
+## นำไปใช้ใน Morphe Manager (Android)
+
+1. คัดลอกไฟล์ `.mpp` ไปที่เครื่อง เช่น `/sdcard/Download/` หรือ `/sdcard/Download/Backup/`
+2. เปิด **Morphe Manager** → **Sources** → **Add** → เลือก **Local** → เลือกไฟล์ `.mpp`
+3. เปิด **Expert mode** (Settings)
+4. เลือกแอป → เลือกแพตช์ที่ต้องการ → Patch
+
+หรือใช้ adb:
+
+```bash
+adb push patches-1.0.0.mpp /sdcard/Download/Backup/universal-patches.mpp
+```
+
+จากนั้นเปิดไฟล์จาก file manager (Morphe รองรับเปิด `.mpp` โดยตรง)
+
+---
+
+## โครงสร้างโปรเจกต์
+
+```
+morphe-universal-patches/
+├── settings.gradle.kts
+├── build.gradle.kts
+├── gradle.properties
+├── extensions/proguard-rules.pro
+├── patches/
+│   ├── build.gradle.kts
+│   └── src/main/kotlin/app/universal/patches/
+│       ├── misc/
+│       │   ├── DisableDialogPatch.kt
+│       │   ├── DisableToastPatch.kt
+│       │   └── DisableDialogAndToastPatch.kt
+│       └── ads/
+│           └── RemoveAdsPatch.kt
+└── README.md
+```
+
+---
+
+## ขยายแพตช์ต่อ
+
+- เพิ่ม methodCall ใน `RemoveAdsPatch.kt` ตาม SDK ที่เจอในแอปเป้าหมาย
+- แยกแพตช์เฉพาะแอปด้วย `compatibleWith(Compatibility(...))` เมื่อรู้ package + version
+- ดูเอกสาร API: https://github.com/MorpheApp/morphe-patcher/blob/main/docs/4_apis.md  
+  และ template: https://github.com/MorpheApp/morphe-patches-template
+
+---
+
+## License
+
+GPLv3 (ตามแนวทาง Morphe patches)

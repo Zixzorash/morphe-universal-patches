@@ -1,0 +1,13 @@
+Manifest-Version: 1.0
+Name: Universal Utility Patches
+Description: Universal patches: Disable Dialog, Disable Toast, Remove Ad
+ s (string + call site). For any app.
+Version: 1.0.0
+Timestamp: 1795836000693
+Source: local
+Author: Custom
+Contact: na
+Website: na
+License: GPLv3
+Patcher-Version: 2.6.0
+
